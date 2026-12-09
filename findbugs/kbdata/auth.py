@@ -1,0 +1,132 @@
+"""Identity classes: sessions, tokens, federation, MFA, account takeover."""
+
+from findbugs.kb import CS, PS, VulnClass as V
+
+CLASSES = [
+    V(
+        id="jwt", name="JWT / token signature flaws",
+        summary="JSON Web Tokens are accepted without proper signature, algorithm or claim validation.",
+        cwe=(347, 345, 287), owasp=("A07:2025", "A04:2025"), owasp_api=("API2:2023",), wstg=("WSTG-SESS-10",),
+        cvss_range=(7.5, 9.8), default_vector="CVSS:3.1/AV:N/AC:L/PR:N/UI:N/S:U/C:H/I:H/A:N", vrt="P1",
+        signals=(
+            "alg:none accepted, or the signature is never verified",
+            "weak HMAC secret that cracks offline",
+            "RS256→HS256 algorithm confusion using the public key as the HMAC secret",
+            "jku / jwk / x5u / kid header injection (kid path traversal or SQL)",
+            "missing exp / nbf / aud / iss validation, or tokens valid after logout",
+        ),
+        params=("token", "jwt", "access_token", "id_token", "auth", "authorization", "bearer"),
+        confirm="Tamper with a claim on a token for YOUR account (e.g. change your own user id to a second "
+                "account you own) and show it is accepted.",
+        remediation="Pin the expected algorithm server-side; verify signatures with a vetted library; "
+                    "validate exp/nbf/aud/iss; ignore jku/jwk/x5u unless allow-listed (RFC 8725).",
+        chains_with=("ato", "bfla"),
+        refs=(("PortSwigger Academy — JWT attacks", PS + "jwt"),
+              ("RFC 8725 — JSON Web Token Best Current Practices", "https://www.rfc-editor.org/rfc/rfc8725"),
+              ("OWASP JSON Web Token Cheat Sheet", CS + "JSON_Web_Token_for_Java_Cheat_Sheet.html")),
+    ),
+    V(
+        id="oauth", name="OAuth 2.0 / OpenID Connect flaws",
+        summary="Weak redirect_uri, state, nonce or token handling in OAuth/OIDC flows leads to account takeover.",
+        cwe=(601, 352, 346, 287), owasp=("A07:2025", "A01:2025"), owasp_api=("API2:2023",), wstg=("WSTG-ATHZ-05",),
+        cvss_range=(7.1, 9.6), default_vector="CVSS:3.1/AV:N/AC:L/PR:N/UI:R/S:U/C:H/I:H/A:N", vrt="P2",
+        signals=(
+            "redirect_uri accepts other paths, subdomains or open-redirect chains",
+            "missing or unchecked state parameter (login CSRF / forced account linking)",
+            "tokens in URL fragments leaked through Referer or postMessage",
+            "id_token aud / iss / nonce / signature not validated",
+            "authorization codes reusable or not bound to the client (PKCE missing)",
+        ),
+        params=("redirect_uri", "client_id", "response_type", "state", "code", "scope", "nonce", "response_mode"),
+        paths=("/oauth", "/authorize", "/oauth2", "/callback", "/.well-known/openid-configuration", "/sso"),
+        confirm="Demonstrate token or code leakage to a host you control using only YOUR test account.",
+        remediation="Exact-match redirect_uri allow-lists; require state and PKCE; validate every id_token "
+                    "claim; follow RFC 9700 (OAuth 2.0 Security BCP).",
+        chains_with=("ato", "open-redirect"),
+        refs=(("PortSwigger Academy — OAuth 2.0 authentication vulnerabilities", PS + "oauth"),
+              ("RFC 9700 — Best Current Practice for OAuth 2.0 Security", "https://www.rfc-editor.org/rfc/rfc9700"),
+              ("Michael Stepankin — Hidden OAuth Attack Vectors (PortSwigger Research, 2021)",
+               "https://portswigger.net/research/hidden-oauth-attack-vectors")),
+    ),
+    V(
+        id="saml", name="SAML signature / assertion flaws",
+        summary="SAML responses are accepted with missing, wrapped or misplaced signatures.",
+        cwe=(347, 287), owasp=("A07:2025",), wstg=("WSTG-ATHN-04",),
+        cvss_range=(8.1, 9.8), default_vector="CVSS:3.1/AV:N/AC:L/PR:N/UI:N/S:U/C:H/I:H/A:N", vrt="P1",
+        signals=(
+            "signature removed entirely and the assertion still accepted",
+            "XML signature wrapping (XSW) — signed element is not the one consumed",
+            "comment injection in NameID (user@victim.com<!---->.attacker.com)",
+            "audience / recipient / NotOnOrAfter not validated",
+        ),
+        params=("samlresponse", "samlrequest", "relaystate"),
+        paths=("/saml", "/sso", "/acs", "/saml2"),
+        confirm="Modify an assertion for YOUR test identity only and show it is accepted.",
+        remediation="Use a maintained SAML library; validate the signature over the exact element consumed; "
+                    "check audience, recipient and validity windows; reject DTDs.",
+        chains_with=("ato",),
+        refs=(("Somorovsky et al. — On Breaking SAML: Be Whoever You Want to Be (USENIX Security 2012)",
+               "https://www.usenix.org/conference/usenixsecurity12/technical-sessions/presentation/somorovsky"),
+              ("OWASP SAML Security Cheat Sheet", CS + "SAML_Security_Cheat_Sheet.html")),
+    ),
+    V(
+        id="session", name="Session management weaknesses",
+        summary="Session tokens are predictable, fixable, long-lived, or survive logout/password change.",
+        cwe=(384, 613, 614, 1004), owasp=("A07:2025",), wstg=("WSTG-SESS-01", "WSTG-SESS-03", "WSTG-SESS-06"),
+        cvss_range=(4.3, 8.1), default_vector="CVSS:3.1/AV:N/AC:H/PR:N/UI:R/S:U/C:H/I:H/A:N", vrt="P3",
+        signals=(
+            "session id unchanged after login (fixation)",
+            "session still valid after logout or password reset",
+            "cookies missing Secure / HttpOnly / SameSite",
+            "low-entropy or sequential session identifiers",
+        ),
+        params=("session", "sessionid", "sid", "phpsessid", "jsessionid", "token"),
+        confirm="Show the old session still works after logout/password change, using your own account.",
+        remediation="Rotate the session id on privilege change; invalidate server-side on logout and "
+                    "credential change; Secure+HttpOnly+SameSite cookies; idle and absolute timeouts.",
+        chains_with=("ato",),
+        refs=(("OWASP Session Management Cheat Sheet", CS + "Session_Management_Cheat_Sheet.html"),),
+    ),
+    V(
+        id="ato", name="Account takeover",
+        summary="A chain or single flaw lets an attacker gain full control of another user's account.",
+        cwe=(640, 287, 620), owasp=("A07:2025",), owasp_api=("API2:2023",), wstg=("WSTG-ATHN-09",),
+        cvss_range=(8.0, 9.8), default_vector="CVSS:3.1/AV:N/AC:L/PR:N/UI:N/S:U/C:H/I:H/A:N", vrt="P1",
+        signals=(
+            "password-reset tokens leaked, guessable, reusable or not bound to the account",
+            "reset link host built from the Host / X-Forwarded-Host header",
+            "email change without re-authentication or confirmation",
+            "pre-account takeover: register a victim's email before they sign up via SSO",
+        ),
+        params=("email", "reset_token", "token", "new_password", "password", "username"),
+        paths=("/reset", "/forgot", "/password", "/account/email", "/recover"),
+        confirm="Take over a SECOND account that you own; never a real user's.",
+        remediation="Single-use, short-lived, high-entropy reset tokens bound to the user; re-authenticate "
+                    "for sensitive changes; notify the old address; build links from config, not headers.",
+        chains_with=(),
+        refs=(("OWASP Forgot Password Cheat Sheet", CS + "Forgot_Password_Cheat_Sheet.html"),
+              ("Sudhodanan & Paverd — Pre-hijacked accounts (USENIX Security 2022)",
+               "https://www.usenix.org/conference/usenixsecurity22/presentation/sudhodanan")),
+    ),
+    V(
+        id="mfa-bypass", name="MFA / 2FA bypass",
+        summary="The second factor can be skipped, brute-forced, replayed or decoupled from the login.",
+        cwe=(287, 307, 308), owasp=("A07:2025",), wstg=("WSTG-ATHN-11",),
+        cvss_range=(6.5, 9.1), default_vector="CVSS:3.1/AV:N/AC:L/PR:N/UI:N/S:U/C:H/I:H/A:N", vrt="P2",
+        signals=(
+            "post-MFA pages reachable straight after the password step",
+            "OTP has no attempt limit or does not expire",
+            "OTP not bound to the user/session that requested it",
+            "response manipulation flips {\"mfa\": false}",
+        ),
+        params=("otp", "code", "mfa", "2fa", "totp", "verification_code"),
+        paths=("/mfa", "/2fa", "/verify", "/otp"),
+        confirm="Demonstrate the bypass against YOUR own MFA-enabled test account only.",
+        remediation="Track MFA completion server-side per session; rate-limit and expire OTPs; bind codes "
+                    "to the requesting session; never decide on client-supplied flags.",
+        chains_with=("ato",),
+        refs=(("OWASP Multifactor Authentication Cheat Sheet", CS + "Multifactor_Authentication_Cheat_Sheet.html"),
+              ("PortSwigger Academy — Multi-factor authentication vulnerabilities",
+               PS + "authentication/multi-factor")),
+    ),
+]

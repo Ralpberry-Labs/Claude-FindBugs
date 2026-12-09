@@ -1,0 +1,157 @@
+"""Client-side / browser-trust classes."""
+
+from findbugs.kb import CS, PS, WSTG, VulnClass as V
+
+CLASSES = [
+    V(
+        id="xss", name="Cross-site scripting",
+        summary="Attacker script runs in a victim's browser in the target's origin (reflected, stored or DOM).",
+        cwe=(79,), owasp=("A05:2025",), wstg=("WSTG-INPV-01", "WSTG-INPV-02", "WSTG-CLNT-01"),
+        cvss_range=(4.7, 8.8), default_vector="CVSS:3.1/AV:N/AC:L/PR:N/UI:R/S:C/C:L/I:L/A:N", vrt="P3",
+        signals=(
+            "input reflected into HTML / attribute / JS / URL context without context-correct encoding",
+            "stored input rendered in another user's view (profile, comment, admin panel)",
+            "DOM sources (location.hash, postMessage, document.referrer) reaching sinks (innerHTML, eval)",
+            "CSP missing, or allowing 'unsafe-inline' / 'unsafe-eval' / wildcard script-src",
+            "JSONP callback parameter reflected unsanitised",
+        ),
+        params=("q", "s", "search", "query", "keyword", "message", "msg", "name", "comment", "title",
+                "callback", "jsonp", "error", "lang", "html", "content", "text"),
+        paths=("/search", "/comment", "/profile", "/feedback", "/preview"),
+        confirm="Map the reflection context with an inert unique marker first, then a minimal payload such as "
+                "alert(document.domain). Never capture real users' cookies or data.",
+        remediation="Context-aware output encoding by default (auto-escaping templates), a strict nonce/hash "
+                    "CSP with Trusted Types, and a maintained sanitiser (DOMPurify) for rich HTML.",
+        chains_with=("ato", "csrf", "cache-poisoning"),
+        refs=(("PortSwigger Academy — Cross-site scripting", PS + "cross-site-scripting"),
+              ("OWASP XSS Prevention Cheat Sheet", CS + "Cross_Site_Scripting_Prevention_Cheat_Sheet.html"),
+              ("Lekies, Stock & Johns — 25 Million Flows Later: Large-scale Detection of DOM-based XSS (ACM CCS 2013)",
+               "https://dl.acm.org/doi/10.1145/2508859.2516703"),
+              ("Weichselbaum et al. — CSP Is Dead, Long Live CSP! (ACM CCS 2016)",
+               "https://research.google/pubs/csp-is-dead-long-live-csp-on-the-insecurity-of-whitelists-and-the-future-of-content-security-policy/")),
+    ),
+    V(
+        id="csrf", name="Cross-site request forgery",
+        summary="A victim's browser is made to send a state-changing request the victim did not intend.",
+        cwe=(352,), owasp=("A01:2025",), wstg=("WSTG-SESS-05",),
+        cvss_range=(4.3, 8.8), default_vector="CVSS:3.1/AV:N/AC:L/PR:N/UI:R/S:U/C:N/I:H/A:N", vrt="P3",
+        signals=(
+            "state-changing requests with no anti-CSRF token, or a token that is not validated",
+            "session cookies with SameSite=None (or legacy browsers without SameSite defaults)",
+            "GET requests that change state",
+            "JSON endpoints that also accept text/plain or form-encoded bodies",
+        ),
+        params=("csrf", "csrf_token", "_token", "authenticity_token", "xsrf"),
+        paths=("/settings", "/account", "/email", "/password", "/transfer", "/delete"),
+        confirm="Host a minimal auto-submitting form that changes a harmless setting on YOUR account.",
+        remediation="Synchroniser or double-submit tokens; SameSite=Lax/Strict cookies; check Origin/Referer "
+                    "on state changes; never change state on GET.",
+        chains_with=("ato", "xss"),
+        refs=(("PortSwigger Academy — CSRF", PS + "csrf"),
+              ("OWASP Cross-Site Request Forgery Prevention Cheat Sheet",
+               CS + "Cross-Site_Request_Forgery_Prevention_Cheat_Sheet.html"),
+              ("Barth, Jackson & Mitchell — Robust Defenses for Cross-Site Request Forgery (ACM CCS 2008)",
+               "https://seclab.stanford.edu/websec/csrf/csrf.pdf")),
+    ),
+    V(
+        id="cors", name="CORS misconfiguration",
+        summary="The server lets untrusted origins read authenticated responses cross-origin.",
+        cwe=(942, 346), owasp=("A02:2025",), owasp_api=("API8:2023",), wstg=("WSTG-CLNT-07",),
+        cvss_range=(5.3, 8.1), default_vector="CVSS:3.1/AV:N/AC:L/PR:N/UI:R/S:U/C:H/I:N/A:N", vrt="P3",
+        signals=(
+            "Access-Control-Allow-Origin reflects an arbitrary Origin",
+            "reflected origin combined with Access-Control-Allow-Credentials: true",
+            "the 'null' origin is trusted (sandboxed iframes can send it)",
+            "weak origin regex: suffix/prefix matches like evil-example.com or example.com.evil.net",
+        ),
+        paths=("/api/", "/me", "/account", "/user"),
+        confirm="Show a credentialed cross-origin read of YOUR OWN account data from an origin you control.",
+        remediation="Exact-match allow-list of trusted origins; never reflect Origin blindly; never trust "
+                    "'null'; send Vary: Origin.",
+        chains_with=("info-disclosure", "ato"),
+        refs=(("PortSwigger Academy — CORS", PS + "cors"),
+              ("James Kettle — Exploiting CORS Misconfigurations for Bitcoins and Bounties (AppSec USA 2016)",
+               "https://portswigger.net/research/exploiting-cors-misconfigurations-for-bitcoins-and-bounties"),
+              ("MDN — Cross-Origin Resource Sharing", "https://developer.mozilla.org/en-US/docs/Web/HTTP/CORS")),
+    ),
+    V(
+        id="open-redirect", name="Open redirect",
+        summary="The application redirects to an attacker-supplied URL.",
+        cwe=(601,), owasp=("A01:2025",), wstg=("WSTG-CLNT-04",),
+        cvss_range=(4.3, 6.1), default_vector="CVSS:3.1/AV:N/AC:L/PR:N/UI:R/S:C/C:L/I:L/A:N", vrt="P4",
+        signals=(
+            "redirect / next / returnTo / continue / url parameters land on external hosts",
+            "filter bypasses: //evil.example, https:evil.example, \\\\evil.example, @, %2f%2f, whitelisted substrings",
+            "JavaScript sinks: location = param, location.href = param",
+        ),
+        params=("next", "url", "redirect", "redirect_url", "redirect_uri", "return", "returnto", "return_to",
+                "returnurl", "continue", "goto", "dest", "destination", "target", "forward", "out", "to", "r", "u"),
+        paths=("/redirect", "/out", "/login", "/logout", "/sso", "/go"),
+        confirm="Redirect to a harmless domain you control (or example.com). Standalone impact is low — "
+                "look for chains (OAuth token theft, SSRF filter bypass).",
+        remediation="Redirect only to relative paths or an exact allow-list; map destinations to IDs; "
+                    "show an interstitial for external links.",
+        chains_with=("oauth", "ssrf", "xss"),
+        refs=(("OWASP Unvalidated Redirects and Forwards Cheat Sheet",
+               CS + "Unvalidated_Redirects_and_Forwards_Cheat_Sheet.html"),
+              ("PortSwigger Academy — DOM-based open redirection", PS + "dom-based/open-redirection")),
+    ),
+    V(
+        id="clickjacking", name="Clickjacking (UI redressing)",
+        summary="A sensitive page can be framed by another site to trick users into clicking.",
+        cwe=(1021,), owasp=("A02:2025",), wstg=("WSTG-CLNT-09",),
+        cvss_range=(3.1, 6.1), default_vector="CVSS:3.1/AV:N/AC:L/PR:N/UI:R/S:U/C:N/I:L/A:N", vrt="P5",
+        signals=(
+            "no X-Frame-Options and no CSP frame-ancestors on pages with sensitive one-click actions",
+            "frame-busting JavaScript only (bypassable with sandbox attributes)",
+        ),
+        paths=("/settings", "/account", "/delete", "/confirm"),
+        confirm="Frame the page in a local HTML file and show a real, sensitive one-click action. Most "
+                "programs treat framing without a sensitive action as informational.",
+        remediation="CSP frame-ancestors 'self' (or 'none'), plus X-Frame-Options: DENY for old browsers.",
+        chains_with=("csrf",),
+        refs=(("PortSwigger Academy — Clickjacking", PS + "clickjacking"),
+              ("OWASP Clickjacking Defense Cheat Sheet", CS + "Clickjacking_Defense_Cheat_Sheet.html")),
+    ),
+    V(
+        id="prototype-pollution", name="Prototype pollution",
+        summary="Attacker-controlled keys like __proto__ modify JavaScript object prototypes (client XSS or server RCE).",
+        cwe=(1321,), owasp=("A05:2025",), wstg=("WSTG-CLNT-01",),
+        cvss_range=(5.3, 9.8), default_vector="CVSS:3.1/AV:N/AC:H/PR:N/UI:N/S:U/C:H/I:H/A:H", vrt="P2",
+        signals=(
+            "__proto__ / constructor[prototype] keys accepted in JSON bodies or query strings",
+            "a polluted property appears on unrelated objects (e.g. ?__proto__[cfbprobe]=1)",
+            "client gadgets that read undefined properties into sinks (DOM XSS)",
+            "server gadgets: child_process options, template engine options, status-code reflection",
+        ),
+        params=("__proto__", "constructor", "prototype", "merge", "extend", "options", "config"),
+        confirm="Pollute a unique harmless property and observe it (e.g. a JSON-spaces or status-code "
+                "change). Never pollute properties that could crash a shared server process.",
+        remediation="Use Object.create(null) / Map for user-keyed data; block __proto__ / constructor / "
+                    "prototype keys in merge utilities; Object.freeze(Object.prototype) where feasible.",
+        chains_with=("xss", "rce"),
+        refs=(("PortSwigger Academy — Prototype pollution", PS + "prototype-pollution"),
+              ("Olivier Arteau — Prototype Pollution Attacks in NodeJS Applications (NorthSec 2018)",
+               "https://github.com/HoLyVieR/prototype-pollution-nsec18"),
+              ("Shcherbakov, Balliu & Staicu — Silent Spring: Prototype Pollution Leads to RCE in Node.js (USENIX Security 2023)",
+               "https://www.usenix.org/system/files/usenixsecurity23-shcherbakov.pdf")),
+    ),
+    V(
+        id="websocket", name="Cross-site WebSocket hijacking",
+        summary="WebSocket handshakes authenticated only by cookies, without Origin checks, can be driven cross-site.",
+        cwe=(1385, 346), owasp=("A01:2025",), wstg=("WSTG-CLNT-10",),
+        cvss_range=(5.3, 8.1), default_vector="CVSS:3.1/AV:N/AC:L/PR:N/UI:R/S:U/C:H/I:L/A:N", vrt="P3",
+        signals=(
+            "Upgrade: websocket handshake accepted from a foreign Origin",
+            "no per-connection token; cookies alone authenticate the socket",
+            "messages carry injectable data (XSS / SQLi through the socket)",
+        ),
+        paths=("/ws", "/socket", "/socket.io", "/realtime", "/cable"),
+        confirm="From an origin you control, open a socket as YOUR test user and read your own data.",
+        remediation="Validate Origin on the handshake; require a token in the first message; apply the same "
+                    "authorisation and input validation as HTTP endpoints.",
+        chains_with=("info-disclosure", "xss"),
+        refs=(("PortSwigger Academy — WebSockets security", PS + "websockets"),
+              ("OWASP WSTG — Testing WebSockets", WSTG + "11-Client-side_Testing/10-Testing_WebSockets")),
+    ),
+]

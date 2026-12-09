@@ -1,0 +1,30 @@
+name: CI
+on:
+  push:
+    branches: [main]
+  pull_request:
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        python-version: ["3.11", "3.12", "3.13"]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: ${{ matrix.python-version }}
+      - name: Install
+        run: pip install -e '.[dev,cvss4]'
+      - name: Test
+        run: pytest -q
+      - name: Skills stay in sync with the knowledge base
+        run: |
+          python scripts/gen_skills.py
+          git diff --exit-code skills/ || (echo "::error::skills/ is stale — run scripts/gen_skills.py" && exit 1)
+      - name: CLI smoke
+        run: |
+          cfb --version
+          cfb kb >/dev/null
+          cfb lab verify

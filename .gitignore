@@ -1,0 +1,19 @@
+__pycache__/
+*.py[cod]
+*.egg-info/
+build/
+dist/
+.venv/
+venv/
+.pytest_cache/
+.ruff_cache/
+.mypy_cache/
+# engagement working data (never commit scope/recon/findings of a real target)
+recon/
+.cfb/
+*.sarif
+report.html
+engagement.toml
+scope.txt
+!docs/**/scope.txt
+.DS_Store

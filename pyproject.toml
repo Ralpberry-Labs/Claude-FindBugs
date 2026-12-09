@@ -1,0 +1,49 @@
+[build-system]
+requires = ["setuptools>=69"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "claude-findbugs"
+version = "1.0.0"
+description = "Scope-safe, research-grounded bug-hunting copilot for Claude Code and any MCP client: fail-closed scope engine, recon, 46-class knowledge base, detection rules, Proof Gate triage, attack-chain forge, CVSS, platform reports, and a safe practice lab."
+readme = "README.md"
+requires-python = ">=3.11"
+license = "MIT"
+authors = [{ name = "Ralpberry Labs" }]
+keywords = ["bug-bounty", "security", "pentest", "appsec", "owasp", "claude", "claude-code", "mcp",
+            "recon", "cvss", "vulnerability", "red-team", "hackerone", "bugcrowd", "sarif"]
+classifiers = [
+  "Development Status :: 5 - Production/Stable",
+  "Environment :: Console",
+  "Intended Audience :: Information Technology",
+  "Intended Audience :: Developers",
+  "Operating System :: OS Independent",
+  "Programming Language :: Python :: 3",
+  "Programming Language :: Python :: 3 :: Only",
+  "Topic :: Security",
+  "Topic :: Software Development :: Testing",
+]
+dependencies = []
+
+[project.optional-dependencies]
+cvss4 = ["cvss>=3.1"]
+dev = ["pytest>=8"]
+
+[project.urls]
+Homepage = "https://github.com/Ralpberry-Labs/Claude-FindBugs"
+Documentation = "https://github.com/Ralpberry-Labs/Claude-FindBugs/tree/main/docs"
+Issues = "https://github.com/Ralpberry-Labs/Claude-FindBugs/issues"
+
+[project.scripts]
+cfb = "findbugs.cli:main"
+claude-findbugs = "findbugs.cli:main"
+
+[tool.setuptools.packages.find]
+include = ["findbugs*"]
+
+[tool.setuptools.package-data]
+"findbugs.rules" = ["*.toml"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+addopts = "-q"

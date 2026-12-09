@@ -1,0 +1,17 @@
+{
+  "name": "ralpberry-labs",
+  "owner": { "name": "Ralpberry Labs", "url": "https://github.com/Ralpberry-Labs" },
+  "metadata": {
+    "description": "Ralpberry Labs plugins for Claude Code.",
+    "version": "1.0.0"
+  },
+  "plugins": [
+    {
+      "name": "claude-findbugs",
+      "source": "./",
+      "description": "Scope-safe, research-grounded bug-hunting copilot: fail-closed scope, recon, a 46-class knowledge base, detection rules, the Proof Gate, attack-chain forging, CVSS, platform reports, SARIF, and a safe practice lab.",
+      "category": "security",
+      "keywords": ["security", "bug-bounty", "pentest", "appsec", "owasp", "recon", "cvss"]
+    }
+  ]
+}

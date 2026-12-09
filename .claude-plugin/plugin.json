@@ -1,0 +1,16 @@
+{
+  "name": "claude-findbugs",
+  "version": "1.0.0",
+  "description": "Turn Claude Code into a scope-safe, research-grounded bug-hunting copilot. Fail-closed scope engine, recon, a 46-class vulnerability knowledge base mapped to CWE / OWASP Top 10:2025 / OWASP API Top 10:2023 / WSTG, a passive detection-rule pack, the Proof Gate triage, attack-chain forging, exact CVSS scoring, multi-platform reports, SARIF export, and a safe offline practice lab. Skills auto-load by topic; slash commands drive the CLI; an MCP server exposes the whole brain to Claude.",
+  "author": { "name": "Ralpberry Labs" },
+  "homepage": "https://github.com/Ralpberry-Labs/Claude-FindBugs",
+  "repository": "https://github.com/Ralpberry-Labs/Claude-FindBugs",
+  "license": "MIT",
+  "keywords": ["security", "bug-bounty", "pentest", "appsec", "owasp", "recon", "cvss", "mcp", "red-team"],
+  "mcpServers": {
+    "findbugs": {
+      "command": "cfb",
+      "args": ["mcp"]
+    }
+  }
+}

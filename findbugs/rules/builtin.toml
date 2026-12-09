@@ -1,0 +1,395 @@
+# Claude-FindBugs built-in rule pack.
+#
+# Every probe here is a single, idempotent, non-destructive request. Probes
+# that could touch a shared cache always carry a cache-buster. Origins and
+# hosts used for probing are under the reserved .example TLD (RFC 2606), so a
+# reflected value can never point at a real third party.
+
+# ----------------------------------------------------------------- headers
+[[rule]]
+id = "CFB-HDR-001"
+title = "Missing HTTP Strict-Transport-Security header"
+class = "tls"
+severity = "low"
+confidence = "firm"
+applies = ["https", "ok", "root"]
+match.all = [ { header_absent = "strict-transport-security" } ]
+description = "Without HSTS, a network attacker can downgrade the first visit to HTTP (SSL stripping) and intercept session cookies."
+remediation = "Send Strict-Transport-Security: max-age=31536000; includeSubDomains (and consider preload) on every HTTPS response."
+references = ["https://www.rfc-editor.org/rfc/rfc6797", "https://cheatsheetseries.owasp.org/cheatsheets/HTTP_Strict_Transport_Security_Cheat_Sheet.html"]
+
+[[rule]]
+id = "CFB-HDR-002"
+title = "HSTS max-age shorter than one year"
+class = "tls"
+severity = "info"
+confidence = "firm"
+applies = ["https", "ok", "root"]
+match.all = [ { header_regex = { name = "strict-transport-security", pattern = 'max-age=(\d{1,7}|[12]\d{7}|30\d{6}|31[0-4]\d{5}|315[0-2]\d{4}|3153[0-5]\d{3})\b' } } ]
+description = "A short HSTS lifetime leaves returning visitors exposed to downgrade attacks once the policy expires. Preload lists require at least one year."
+remediation = "Use max-age=31536000 or longer."
+references = ["https://hstspreload.org/"]
+
+[[rule]]
+id = "CFB-HDR-003"
+title = "No Content-Security-Policy on HTML page"
+class = "misconfig"
+severity = "info"
+confidence = "firm"
+applies = ["html", "ok"]
+match.all = [ { header_absent = "content-security-policy" } ]
+match.none = [ { body_regex = "<meta[^>]+http-equiv=[\"']?content-security-policy" } ]
+description = "There is no Content Security Policy, so any XSS found on this origin runs without restriction. On its own this is defence-in-depth, not a vulnerability."
+remediation = "Deploy a strict, nonce- or hash-based CSP (script-src 'nonce-…' 'strict-dynamic'; object-src 'none'; base-uri 'none')."
+references = ["https://cheatsheetseries.owasp.org/cheatsheets/Content_Security_Policy_Cheat_Sheet.html", "https://csp.withgoogle.com/docs/strict-csp.html"]
+
+[[rule]]
+id = "CFB-HDR-004"
+title = "CSP allows 'unsafe-inline' scripts"
+class = "xss"
+severity = "low"
+confidence = "firm"
+applies = ["html", "ok"]
+match.all = [ { header_regex = { name = "content-security-policy", pattern = "script-src[^;]*'unsafe-inline'" } } ]
+match.none = [ { header_regex = { name = "content-security-policy", pattern = "script-src[^;]*'(nonce-|sha256-|sha384-|sha512-)" } } ]
+description = "'unsafe-inline' without a nonce or hash lets injected inline scripts run, so the CSP does not mitigate XSS."
+remediation = "Replace 'unsafe-inline' with nonces or hashes plus 'strict-dynamic'."
+references = ["https://research.google/pubs/csp-is-dead-long-live-csp-on-the-insecurity-of-whitelists-and-the-future-of-content-security-policy/"]
+
+[[rule]]
+id = "CFB-HDR-005"
+title = "CSP allows 'unsafe-eval'"
+class = "xss"
+severity = "info"
+confidence = "firm"
+applies = ["html", "ok"]
+match.all = [ { header_regex = { name = "content-security-policy", pattern = "script-src[^;]*'unsafe-eval'" } } ]
+description = "'unsafe-eval' permits eval()/new Function(), widening the impact of DOM XSS and script gadgets."
+remediation = "Remove 'unsafe-eval'; refactor code that relies on string evaluation."
+references = ["https://developer.mozilla.org/en-US/docs/Web/HTTP/Headers/Content-Security-Policy/script-src"]
+
+[[rule]]
+id = "CFB-HDR-006"
+title = "Page can be framed (no X-Frame-Options or frame-ancestors)"
+class = "clickjacking"
+severity = "info"
+confidence = "firm"
+applies = ["html", "ok"]
+match.all = [ { header_absent = "x-frame-options" }, { header_not_regex = { name = "content-security-policy", pattern = "frame-ancestors" } } ]
+description = "The page can be embedded by any site. This only matters if the page offers a sensitive one-click action — verify before reporting."
+remediation = "Send Content-Security-Policy: frame-ancestors 'self' (and X-Frame-Options: DENY for legacy browsers)."
+references = ["https://cheatsheetseries.owasp.org/cheatsheets/Clickjacking_Defense_Cheat_Sheet.html"]
+
+[[rule]]
+id = "CFB-HDR-007"
+title = "Missing X-Content-Type-Options: nosniff"
+class = "misconfig"
+severity = "info"
+confidence = "firm"
+applies = ["ok"]
+match.all = [ { header_absent = "x-content-type-options" } ]
+description = "Browsers may MIME-sniff responses, which can turn user uploads or JSON into executable content."
+remediation = "Send X-Content-Type-Options: nosniff on all responses."
+references = ["https://developer.mozilla.org/en-US/docs/Web/HTTP/Headers/X-Content-Type-Options"]
+
+[[rule]]
+id = "CFB-HDR-008"
+title = "Server software version disclosed"
+class = "info-disclosure"
+severity = "info"
+confidence = "firm"
+applies = ["ok"]
+match.any = [
+  { header_regex = { name = "server", pattern = '\d+\.\d+' } },
+  { header_present = "x-powered-by" },
+  { header_present = "x-aspnet-version" },
+  { header_present = "x-aspnetmvc-version" },
+]
+description = "Exact versions help attackers match known CVEs. Informational on its own; useful to prioritise version-specific testing."
+remediation = "Strip version banners (server_tokens off; expose_php = Off; remove X-Powered-By)."
+references = ["https://owasp.org/www-project-web-security-testing-guide/latest/4-Web_Application_Security_Testing/01-Information_Gathering/02-Fingerprint_Web_Server"]
+
+# ----------------------------------------------------------------- cookies
+[[rule]]
+id = "CFB-COOKIE-001"
+title = "Cookie set without the Secure attribute over HTTPS"
+class = "session"
+severity = "low"
+confidence = "firm"
+applies = ["https"]
+match.all = [ { cookie_missing = "secure" } ]
+description = "Cookies without Secure can be sent over plain HTTP and intercepted. Severity depends on whether the cookie is a session or auth token."
+remediation = "Add the Secure attribute to every cookie (and use the __Host- prefix for session cookies)."
+references = ["https://cheatsheetseries.owasp.org/cheatsheets/Session_Management_Cheat_Sheet.html#cookies"]
+
+[[rule]]
+id = "CFB-COOKIE-002"
+title = "Cookie set without HttpOnly"
+class = "session"
+severity = "info"
+confidence = "tentative"
+applies = ["ok"]
+match.all = [ { cookie_missing = "httponly" } ]
+description = "Script-readable cookies can be stolen through XSS. Only a concern for session or authentication cookies — many analytics cookies are legitimately script-readable."
+remediation = "Set HttpOnly on session and authentication cookies."
+references = ["https://owasp.org/www-community/HttpOnly"]
+
+[[rule]]
+id = "CFB-COOKIE-003"
+title = "Cookie set without an explicit SameSite attribute"
+class = "csrf"
+severity = "info"
+confidence = "tentative"
+applies = ["ok"]
+match.all = [ { cookie_missing = "samesite" } ]
+description = "Without SameSite, behaviour falls back to browser defaults (Lax in Chromium) — older or non-Chromium browsers may still send the cookie on cross-site requests."
+remediation = "Set SameSite=Lax (or Strict) explicitly on session cookies."
+references = ["https://web.dev/articles/samesite-cookies-explained"]
+
+# ----------------------------------------------------------------- transport
+[[rule]]
+id = "CFB-TLS-001"
+title = "HTTP site does not redirect to HTTPS"
+class = "tls"
+severity = "low"
+confidence = "firm"
+applies = ["http", "root"]
+match.all = [ { status = 200 } ]
+description = "The site is served over plain HTTP without upgrading, exposing traffic to interception."
+remediation = "Redirect all HTTP requests to HTTPS with a 301 and deploy HSTS."
+references = ["https://cheatsheetseries.owasp.org/cheatsheets/Transport_Layer_Security_Cheat_Sheet.html"]
+
+# ----------------------------------------------------------------- CORS (single probe each)
+[[rule]]
+id = "CFB-CORS-001"
+title = "CORS reflects arbitrary Origin with credentials allowed"
+class = "cors"
+severity = "high"
+confidence = "firm"
+probe = { path = "/", headers = { Origin = "https://cfb-origin-check.example" } }
+match.all = [
+  { header_echo = { name = "access-control-allow-origin", sent = "origin" } },
+  { header_regex = { name = "access-control-allow-credentials", pattern = '^\s*true\s*$' } },
+]
+description = "Any website can make credentialed requests and read the responses, so authenticated data on this origin can be stolen by a malicious page a victim visits. Confirm by reading a sensitive authenticated endpoint with your own account."
+remediation = "Validate Origin against an exact allow-list; never reflect it; send Vary: Origin."
+references = ["https://portswigger.net/web-security/cors", "https://portswigger.net/research/exploiting-cors-misconfigurations-for-bitcoins-and-bounties"]
+
+[[rule]]
+id = "CFB-CORS-002"
+title = "CORS trusts the 'null' origin with credentials"
+class = "cors"
+severity = "high"
+confidence = "firm"
+probe = { path = "/", headers = { Origin = "null" } }
+match.all = [
+  { header_regex = { name = "access-control-allow-origin", pattern = '^\s*null\s*$' } },
+  { header_regex = { name = "access-control-allow-credentials", pattern = '^\s*true\s*$' } },
+]
+description = "Sandboxed iframes and some redirects send Origin: null, so any attacker page can obtain a trusted 'null' origin and read credentialed responses."
+remediation = "Never allow-list the 'null' origin."
+references = ["https://portswigger.net/web-security/cors#whitelisted-null-origin-value"]
+
+[[rule]]
+id = "CFB-CORS-003"
+title = "CORS reflects arbitrary Origin (no credentials)"
+class = "cors"
+severity = "info"
+confidence = "tentative"
+probe = { path = "/", headers = { Origin = "https://cfb-origin-check.example" } }
+match.all = [ { header_echo = { name = "access-control-allow-origin", sent = "origin" } } ]
+match.none = [ { header_regex = { name = "access-control-allow-credentials", pattern = "true" } } ]
+description = "Arbitrary origins may read responses without cookies. Only exploitable for data protected by network position (intranet) or non-cookie credentials."
+remediation = "Restrict Access-Control-Allow-Origin to the origins that need it."
+references = ["https://developer.mozilla.org/en-US/docs/Web/HTTP/CORS"]
+
+# ----------------------------------------------------------------- exposure probes
+[[rule]]
+id = "CFB-EXP-001"
+title = "Git repository exposed (/.git/HEAD)"
+class = "info-disclosure"
+severity = "high"
+confidence = "confirmed"
+probe = { path = "/.git/HEAD" }
+match.all = [ { status = 200 }, { body_regex = '^ref: refs/' } ]
+description = "The .git directory is web-accessible, so the full source history — often including secrets — can be reconstructed. Report without downloading the repository."
+remediation = "Block /.git (and other VCS paths) at the web server; deploy build artefacts instead of working copies; rotate any secret ever committed."
+references = ["https://owasp.org/www-project-web-security-testing-guide/latest/4-Web_Application_Security_Testing/02-Configuration_and_Deployment_Management_Testing/04-Review_Old_Backup_and_Unreferenced_Files_for_Sensitive_Information"]
+
+[[rule]]
+id = "CFB-EXP-002"
+title = "Environment file exposed (/.env)"
+class = "secrets-exposure"
+severity = "critical"
+confidence = "confirmed"
+probe = { path = "/.env" }
+match.all = [ { status = 200 }, { body_regex = '^\s*(APP_KEY|APP_SECRET|DB_PASSWORD|DATABASE_URL|SECRET_KEY|AWS_SECRET_ACCESS_KEY|API_KEY|STRIPE_SECRET|MAIL_PASSWORD)\s*=' } ]
+match.none = [ { content_type = "html" } ]
+description = "A dotenv file with application secrets is publicly readable. Treat every value as compromised. Do not use the credentials."
+remediation = "Remove the file from the web root, block dotfiles, and rotate every secret it contained."
+references = ["https://cheatsheetseries.owasp.org/cheatsheets/Secrets_Management_Cheat_Sheet.html"]
+
+[[rule]]
+id = "CFB-EXP-003"
+title = "Apache server-status exposed"
+class = "info-disclosure"
+severity = "medium"
+confidence = "confirmed"
+probe = { path = "/server-status" }
+match.all = [ { status = 200 }, { body_regex = 'Apache Server Status for' } ]
+description = "mod_status reveals live request URLs (often with tokens), client IPs and internal vhosts."
+remediation = "Restrict /server-status to localhost or remove mod_status."
+references = ["https://httpd.apache.org/docs/2.4/mod/mod_status.html"]
+
+[[rule]]
+id = "CFB-EXP-004"
+title = "phpinfo() page exposed"
+class = "info-disclosure"
+severity = "low"
+confidence = "confirmed"
+probe = { path = "/phpinfo.php" }
+match.all = [ { status = 200 }, { body_regex = '<title>PHP \d[\d.]* - phpinfo\(\)</title>|>PHP Version <' } ]
+description = "phpinfo() discloses configuration, paths, loaded modules and environment variables (sometimes secrets)."
+remediation = "Delete phpinfo pages from production."
+references = ["https://www.php.net/manual/en/function.phpinfo.php"]
+
+[[rule]]
+id = "CFB-EXP-005"
+title = "Spring Boot Actuator /env endpoint exposed"
+class = "info-disclosure"
+severity = "high"
+confidence = "confirmed"
+probe = { path = "/actuator/env" }
+match.all = [ { status = 200 }, { body_regex = '"(activeProfiles|propertySources)"\s*:' } ]
+description = "The env actuator exposes configuration properties and can leak credentials; related actuators (heapdump, gateway) can lead to full compromise. Do not download heap dumps."
+remediation = "Expose only health/info, require authentication for management endpoints, and set management.endpoints.web.exposure.include explicitly."
+references = ["https://docs.spring.io/spring-boot/reference/actuator/endpoints.html"]
+
+[[rule]]
+id = "CFB-EXP-006"
+title = "Spring Boot Actuator index exposed"
+class = "info-disclosure"
+severity = "low"
+confidence = "firm"
+probe = { path = "/actuator" }
+match.all = [ { status = 200 }, { body_regex = '"_links"\s*:\s*\{' } ]
+description = "The actuator index lists the management endpoints that are enabled — check each for sensitive data."
+remediation = "Restrict actuator exposure and require authentication."
+references = ["https://docs.spring.io/spring-boot/reference/actuator/endpoints.html"]
+
+[[rule]]
+id = "CFB-EXP-007"
+title = "GraphQL introspection enabled"
+class = "graphql"
+severity = "low"
+confidence = "confirmed"
+probe = { path = "/graphql", method = "POST", headers = { "Content-Type" = "application/json" }, body = '{"query":"query CfbProbe{__schema{queryType{name}}}"}' }
+match.all = [ { body_regex = '"__schema"\s*:\s*\{' } ]
+description = "The full schema is discoverable, revealing hidden queries, mutations and fields. Low on its own — use it to map authorisation tests (IDOR via node/id arguments, admin mutations)."
+remediation = "Disable introspection and field suggestions in production; enforce per-resolver authorisation."
+references = ["https://portswigger.net/web-security/graphql", "https://cheatsheetseries.owasp.org/cheatsheets/GraphQL_Cheat_Sheet.html"]
+
+[[rule]]
+id = "CFB-EXP-008"
+title = "OpenAPI / Swagger specification exposed"
+class = "info-disclosure"
+severity = "info"
+confidence = "confirmed"
+probe = { path = "/openapi.json" }
+match.all = [ { status = 200 }, { body_regex = '"(openapi|swagger)"\s*:\s*"[23]' } ]
+description = "A machine-readable API description is public. Often intended — but it is a map of every endpoint and parameter to test, including undocumented internal ones (API9:2023)."
+remediation = "Publish specs deliberately; remove internal endpoints from public specs."
+references = ["https://owasp.org/API-Security/editions/2023/en/0xa9-improper-inventory-management/"]
+
+[[rule]]
+id = "CFB-EXP-009"
+title = "Swagger 2 specification exposed (/swagger.json)"
+class = "info-disclosure"
+severity = "info"
+confidence = "confirmed"
+probe = { path = "/swagger.json" }
+match.all = [ { status = 200 }, { body_regex = '"swagger"\s*:\s*"2' } ]
+description = "A Swagger 2 specification is public — a complete map of API endpoints to test."
+remediation = "Publish specs deliberately; remove internal endpoints."
+references = ["https://owasp.org/API-Security/editions/2023/en/0xa9-improper-inventory-management/"]
+
+[[rule]]
+id = "CFB-EXP-010"
+title = "Directory listing enabled"
+class = "info-disclosure"
+severity = "low"
+confidence = "firm"
+applies = ["html", "ok"]
+match.all = [ { body_regex = '<title>\s*Index of /' } ]
+description = "The server lists directory contents, exposing files that were never meant to be linked."
+remediation = "Disable autoindex / Options -Indexes."
+references = ["https://owasp.org/www-project-web-security-testing-guide/latest/4-Web_Application_Security_Testing/02-Configuration_and_Deployment_Management_Testing/04-Review_Old_Backup_and_Unreferenced_Files_for_Sensitive_Information"]
+
+[[rule]]
+id = "CFB-EXP-011"
+title = "Verbose error / stack trace disclosed"
+class = "exceptional-conditions"
+severity = "medium"
+confidence = "firm"
+probe = { path = "/cfb-nonexistent-7f3a9c/%ff" }
+match.any = [
+  { body_regex = 'Traceback \(most recent call last\)' },
+  { body_regex = '\bat [\w$.]+\([\w$]+\.java:\d+\)' },
+  { body_regex = "You're seeing this error because you have <code>DEBUG = True" },
+  { body_regex = 'Whoops, looks like something went wrong|Symfony\\Component\\|Illuminate\\' },
+  { body_regex = "Server Error in '/[^']*' Application" },
+  { body_regex = 'Fatal error</b>:\s+Uncaught|Stack trace:\s*#0' },
+  { body_regex = 'SQLSTATE\[|ORA-\d{5}|Microsoft OLE DB Provider|PG::\w+Error' },
+]
+description = "An unexpected request produces debug output (stack traces, framework debug pages, SQL errors) that reveals internals, paths and sometimes secrets — OWASP A10:2025."
+remediation = "Disable debug mode in production; return generic error pages and log details server-side."
+references = ["https://cheatsheetseries.owasp.org/cheatsheets/Error_Handling_Cheat_Sheet.html", "https://owasp.org/Top10/2025/"]
+
+[[rule]]
+id = "CFB-EXP-012"
+title = "Permissive crossdomain.xml"
+class = "cors"
+severity = "low"
+confidence = "confirmed"
+probe = { path = "/crossdomain.xml" }
+match.all = [ { status = 200 }, { body_regex = '<allow-access-from\s+domain="\*"' } ]
+description = "A wildcard Flash/Silverlight cross-domain policy allows any origin to read responses in legacy clients."
+remediation = "Remove crossdomain.xml or restrict it to trusted domains."
+references = ["https://owasp.org/www-project-web-security-testing-guide/latest/4-Web_Application_Security_Testing/02-Configuration_and_Deployment_Management_Testing/08-Test_RIA_Cross_Domain_Policy"]
+
+[[rule]]
+id = "CFB-EXP-013"
+title = "robots.txt reveals sensitive-looking paths"
+class = "info-disclosure"
+severity = "info"
+confidence = "tentative"
+probe = { path = "/robots.txt" }
+match.all = [ { status = 200 }, { body_regex = '(?im)^\s*disallow:\s*/[^\s]*(admin|internal|backup|private|debug|staging|test|api|config|dashboard)' } ]
+description = "robots.txt lists paths the owner wants hidden — worth reviewing manually (it is not access control)."
+remediation = "Protect sensitive paths with authentication rather than relying on robots.txt."
+references = ["https://www.rfc-editor.org/rfc/rfc9309"]
+
+[[rule]]
+id = "CFB-EXP-014"
+title = "No security.txt (RFC 9116)"
+class = "misconfig"
+severity = "info"
+confidence = "firm"
+probe = { path = "/.well-known/security.txt" }
+match.all = [ { status_in = [404, 410] } ]
+description = "There is no published way for researchers to report vulnerabilities. Not a vulnerability — a process gap worth mentioning to the owner."
+remediation = "Publish /.well-known/security.txt with Contact and Expires fields."
+references = ["https://www.rfc-editor.org/rfc/rfc9116", "https://securitytxt.org/"]
+
+# ----------------------------------------------------------------- host header
+[[rule]]
+id = "CFB-HOST-001"
+title = "X-Forwarded-Host reflected in response"
+class = "host-header"
+severity = "medium"
+confidence = "tentative"
+probe = { path = "/?cfb_cb=cachebuster-7f3a9c", headers = { "X-Forwarded-Host" = "cfb-xfh-probe.example" } }
+match.all = [ { body_regex = 'cfb-xfh-probe\.example' } ]
+description = "The application builds content from X-Forwarded-Host. If the header is unkeyed by a cache this is web cache poisoning; on reset flows it can be password-reset poisoning. The probe used a cache-buster, so no shared cache entry was affected."
+remediation = "Build absolute URLs from configuration; ignore X-Forwarded-* unless set by your own proxy."
+references = ["https://portswigger.net/web-security/host-header", "https://portswigger.net/research/practical-web-cache-poisoning"]

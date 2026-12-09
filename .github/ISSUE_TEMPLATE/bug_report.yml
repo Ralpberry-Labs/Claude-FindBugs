@@ -1,0 +1,16 @@
+name: Bug report
+description: Something in Claude-FindBugs itself is broken
+labels: [bug]
+body:
+  - type: textarea
+    id: what
+    attributes:
+      label: What happened?
+      description: Command run, expected vs actual. Do NOT paste a real target's scope, recon output or findings.
+    validations:
+      required: true
+  - type: input
+    id: version
+    attributes:
+      label: Version
+      description: output of `cfb --version`
